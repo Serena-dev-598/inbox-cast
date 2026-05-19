@@ -1,16 +1,10 @@
 import { env } from "@/lib/env";
+import { isoDateToRange } from "@/lib/utils";
 import { createGmailClient } from "@/server/integrations/gmail/client";
 import {
   normalizeGmailMessage,
   type NormalizedEmail,
 } from "@/server/email/normalize";
-
-function toGmailDate(date: Date) {
-  const year = date.getUTCFullYear();
-  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
-  const day = String(date.getUTCDate()).padStart(2, "0");
-  return `${year}/${month}/${day}`;
-}
 
 export async function fetchGmailEmailsForDate(input: {
   accessToken: string;
@@ -26,17 +20,14 @@ export async function fetchGmailEmailsForDate(input: {
     tokenExpiresAt: input.tokenExpiresAt,
   });
 
-  const start = new Date(`${input.date}T00:00:00.000Z`);
-  const end = new Date(start);
-  end.setUTCDate(end.getUTCDate() + 1);
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
-    throw new Error(`Invalid date: ${input.date}`);
-  }
+  const { start, end } = isoDateToRange(input.date);
+  const afterSec = Math.floor(start.getTime() / 1000);
+  const beforeSec = Math.floor(end.getTime() / 1000);
 
   const list = await gmail.users.messages.list({
     userId: "me",
     labelIds: ["INBOX"],
-    q: `after:${toGmailDate(start)} before:${toGmailDate(end)}`,
+    q: `after:${afterSec} before:${beforeSec}`,
     maxResults: limit,
   });
 

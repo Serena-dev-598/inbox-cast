@@ -9,7 +9,6 @@ import {
   Pause,
   Play,
   Volume2,
-  Wand2,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -18,11 +17,10 @@ import { formatDuration } from "@/lib/utils";
 
 type Props = {
   audioUrl: string | null;
-  loading: boolean;
-  onGenerate: () => void;
+  pending?: boolean;
 };
 
-export function AudioPlayer({ audioUrl, loading, onGenerate }: Props) {
+export function AudioPlayer({ audioUrl, pending = false }: Props) {
   const audioRef = React.useRef<HTMLAudioElement>(null);
   const [isPlaying, setIsPlaying] = React.useState(false);
   const [progress, setProgress] = React.useState(0);
@@ -77,10 +75,23 @@ export function AudioPlayer({ audioUrl, loading, onGenerate }: Props) {
       </CardHeader>
       <CardContent>
         {audioUrl ? (
-          <div className="space-y-4">
-            <div className="relative grid h-32 place-items-center overflow-hidden rounded-xl bg-gradient-to-br from-blue-500/20 via-indigo-500/20 to-violet-500/20">
+          <motion.div
+            key={audioUrl}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            className="space-y-4"
+          >
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              className="relative grid h-32 place-items-center overflow-hidden rounded-xl bg-gradient-to-br from-blue-500/20 via-indigo-500/20 to-violet-500/20"
+            >
               <Waveform playing={isPlaying} />
-              <div className="absolute inset-0 grid place-items-center">
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                className="absolute inset-0 grid place-items-center"
+              >
                 <Button
                   size="icon"
                   variant="gradient"
@@ -88,10 +99,14 @@ export function AudioPlayer({ audioUrl, loading, onGenerate }: Props) {
                   onClick={togglePlay}
                   aria-label={isPlaying ? "Pause briefing" : "Play briefing"}
                 >
-                  {isPlaying ? <Pause className="h-6 w-6" /> : <Play className="h-6 w-6 translate-x-0.5" />}
+                  {isPlaying ? (
+                    <Pause className="h-6 w-6" />
+                  ) : (
+                    <Play className="h-6 w-6 translate-x-0.5" />
+                  )}
                 </Button>
-              </div>
-            </div>
+              </motion.div>
+            </motion.div>
 
             <div className="space-y-2">
               <input
@@ -104,32 +119,18 @@ export function AudioPlayer({ audioUrl, loading, onGenerate }: Props) {
                 aria-label="Seek"
                 className="w-full accent-primary"
               />
-              <div className="flex items-center justify-between text-xs text-muted-foreground">
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                className="flex items-center justify-between text-xs text-muted-foreground"
+              >
                 <span className="flex items-center gap-1">
                   <Volume2 className="h-3 w-3" />
                   {formatDuration(currentTime)}
                 </span>
                 <span>{formatDuration(duration)}</span>
-              </div>
+              </motion.div>
             </div>
-
-            <Button
-              variant="outline"
-              size="sm"
-              className="w-full"
-              onClick={onGenerate}
-              disabled={loading}
-            >
-              {loading ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" /> Regenerating audio…
-                </>
-              ) : (
-                <>
-                  <Wand2 className="h-4 w-4" /> Regenerate audio
-                </>
-              )}
-            </Button>
 
             <audio
               ref={audioRef}
@@ -141,27 +142,24 @@ export function AudioPlayer({ audioUrl, loading, onGenerate }: Props) {
               onTimeUpdate={onTimeUpdate}
               onLoadedMetadata={onLoadedMetadata}
             />
-          </div>
+          </motion.div>
         ) : (
           <div className="space-y-3 rounded-lg border border-dashed bg-muted/40 p-6 text-center">
             <span className="mx-auto grid h-10 w-10 place-items-center rounded-full bg-primary/10 text-primary">
-              <AudioLines className="h-5 w-5" />
-            </span>
-            <p className="text-sm font-medium">No audio yet</p>
-            <p className="mx-auto max-w-xs text-xs text-muted-foreground">
-              Generate a natural spoken briefing from your AI summary in one tap.
-            </p>
-            <Button onClick={onGenerate} disabled={loading} variant="gradient" size="sm">
-              {loading ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" /> Generating…
-                </>
+              {pending ? (
+                <Loader2 className="h-5 w-5 animate-spin" />
               ) : (
-                <>
-                  <Wand2 className="h-4 w-4" /> Generate audio briefing
-                </>
+                <AudioLines className="h-5 w-5" />
               )}
-            </Button>
+            </span>
+            <p className="text-sm font-medium">
+              {pending ? "Creating audio briefing…" : "No audio yet"}
+            </p>
+            <p className="mx-auto max-w-xs text-xs text-muted-foreground">
+              {pending
+                ? "Narration is generated from your executive summary."
+                : "Summarize this day to hear your executive summary read aloud."}
+            </p>
           </div>
         )}
       </CardContent>
@@ -172,7 +170,11 @@ export function AudioPlayer({ audioUrl, loading, onGenerate }: Props) {
 function Waveform({ playing }: { playing: boolean }) {
   const bars = React.useMemo(() => Array.from({ length: 28 }), []);
   return (
-    <div className="absolute inset-0 flex items-end justify-center gap-1 p-6 opacity-50">
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      className="absolute inset-0 flex items-end justify-center gap-1 p-6 opacity-50"
+    >
       {bars.map((_, index) => (
         <motion.span
           key={index}
@@ -191,6 +193,6 @@ function Waveform({ playing }: { playing: boolean }) {
           }}
         />
       ))}
-    </div>
+    </motion.div>
   );
 }

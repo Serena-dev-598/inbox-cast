@@ -13,7 +13,6 @@ import {
   PlugZap,
   RefreshCw,
   Sparkles,
-  Wand2,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -58,11 +57,11 @@ export function ProviderPanel({
 }: Props) {
   const router = useRouter();
   const [summarizing, setSummarizing] = React.useState(false);
-  const [audioLoading, setAudioLoading] = React.useState(false);
   const [disconnecting, setDisconnecting] = React.useState(false);
 
   const providerKey = provider === Provider.GMAIL ? "gmail" : "outlook";
   const isConnected = Boolean(account);
+  const summaryForDate = summary?.date === date ? summary : null;
 
   async function summarize() {
     if (!account) {
@@ -84,37 +83,13 @@ export function ProviderPanel({
       if (data.summary) {
         onSummaryChange(provider, data.summary);
       }
-      toast.success(`Generated ${label} summary for ${date}`);
+      toast.success(`Generated ${label} briefing and audio for ${date}`);
+      router.replace(`/dashboard?date=${date}&tab=${providerKey}`);
       router.refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to summarize");
     } finally {
       setSummarizing(false);
-    }
-  }
-
-  async function generateAudio() {
-    setAudioLoading(true);
-    try {
-      const response = await fetch("/api/summaries/audio", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ provider, date }),
-      });
-      const data = (await response.json()) as {
-        summary?: SerializedSummary;
-        error?: string;
-      };
-      if (!response.ok) throw new Error(data.error ?? "Failed to generate audio");
-      if (data.summary) {
-        onSummaryChange(provider, data.summary);
-      }
-      toast.success("Audio briefing ready");
-      router.refresh();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to generate audio");
-    } finally {
-      setAudioLoading(false);
     }
   }
 
@@ -217,7 +192,12 @@ export function ProviderPanel({
               >
                 {summarizing ? (
                   <>
-                    <Loader2 className="h-4 w-4 animate-spin" /> Summarizing…
+                    <Loader2 className="h-4 w-4 animate-spin" />{" "}
+                    {summary ? "Regenerating…" : "Summarizing…"}
+                  </>
+                ) : summaryForDate ? (
+                  <>
+                    <RefreshCw className="h-4 w-4" /> Regenerate
                   </>
                 ) : (
                   <>
@@ -225,25 +205,6 @@ export function ProviderPanel({
                   </>
                 )}
               </Button>
-              {summary ? (
-                <Button variant="secondary" onClick={summarize} disabled={summarizing}>
-                  <RefreshCw className="h-4 w-4" /> Regenerate
-                </Button>
-              ) : null}
-              {summary && summary.totalEmails > 0 ? (
-                <Button variant="outline" onClick={generateAudio} disabled={audioLoading}>
-                  {audioLoading ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" /> Generating audio…
-                    </>
-                  ) : (
-                    <>
-                      <Wand2 className="h-4 w-4" />{" "}
-                      {summary.audioUrl ? "Regenerate audio" : "Generate audio"}
-                    </>
-                  )}
-                </Button>
-              ) : null}
             </div>
           </div>
         </CardContent>
@@ -251,15 +212,17 @@ export function ProviderPanel({
 
       <AnimatePresence mode="wait">
         {summarizing ? (
-          <motion.div
-            key="summarizing"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-          >
-            <SummarizingPlaceholder label={label} date={date} />
-          </motion.div>
-        ) : summary ? (
+            <motion.div
+              key="summarizing"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="space-y-6"
+            >
+              <SummarizingPlaceholder label={label} date={date} />
+              <AudioPlayer audioUrl={null} pending />
+            </motion.div>
+        ) : summaryForDate ? (
           <motion.div
             key="summary"
             initial={{ opacity: 0, y: 8 }}
@@ -268,22 +231,18 @@ export function ProviderPanel({
             transition={{ duration: 0.3 }}
             className="space-y-6"
           >
-            <SummaryCards summary={summary} />
+            <SummaryCards summary={summaryForDate} />
             <div className="grid gap-6 lg:grid-cols-3">
               <div className="space-y-6 lg:col-span-2">
-                <ExecutiveSummary summary={summary} />
-                <UrgentPanel items={summary.urgentItems} />
-                <OpportunitiesPanel items={summary.opportunities} />
-                <InsightsGroupedByCategory insights={summary.insights} />
+                <ExecutiveSummary summary={summaryForDate} />
+                <UrgentPanel items={summaryForDate.urgentItems} />
+                <OpportunitiesPanel items={summaryForDate.opportunities} />
+                <InsightsGroupedByCategory insights={summaryForDate.insights} />
               </div>
               <div className="space-y-6">
-                <AudioPlayer
-                  audioUrl={summary.audioUrl}
-                  loading={audioLoading}
-                  onGenerate={generateAudio}
-                />
-                <TopSenders senders={summary.topSenders} />
-                <RecommendedActions actions={summary.recommendedActions} />
+                <AudioPlayer audioUrl={summaryForDate.audioUrl} />
+                <TopSenders senders={summaryForDate.topSenders} />
+                <RecommendedActions actions={summaryForDate.recommendedActions} />
               </div>
             </div>
           </motion.div>
@@ -339,7 +298,7 @@ function SummarizingPlaceholder({ label, date }: { label: string; date: string }
         <div className="space-y-1">
           <p className="font-medium">Summarizing {label} for {date}…</p>
           <p className="text-sm text-muted-foreground">
-            Fetching emails, cleaning content, detecting urgency, and writing your briefing.
+            Fetching emails, writing your executive summary, and creating the audio briefing.
           </p>
         </div>
       </CardContent>

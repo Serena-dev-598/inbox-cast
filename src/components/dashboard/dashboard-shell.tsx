@@ -32,6 +32,11 @@ export function DashboardShell({ initialDate, initialTab, accounts, summaries }:
   const [summaryState, setSummaryState] = React.useState(summaries);
 
   React.useEffect(() => {
+    setDate(initialDate);
+    setTab(initialTab);
+  }, [initialDate, initialTab]);
+
+  React.useEffect(() => {
     setSummaryState(summaries);
   }, [summaries]);
 
@@ -51,6 +56,11 @@ export function DashboardShell({ initialDate, initialTab, accounts, summaries }:
     },
     [date, tab, router, searchParams],
   );
+
+  const handleDateChange = React.useCallback((nextDate: string) => {
+    setDate(nextDate);
+    setSummaryState({ GMAIL: null, OUTLOOK: null });
+  }, []);
 
   React.useEffect(() => {
     if (date !== initialDate || tab !== initialTab) {
@@ -90,7 +100,7 @@ export function DashboardShell({ initialDate, initialTab, accounts, summaries }:
             account={gmailAccount}
             summary={summaryState.GMAIL}
             date={date}
-            onDateChange={setDate}
+            onDateChange={handleDateChange}
             onSummaryChange={updateSummary}
           />
         </TabsContent>
@@ -102,7 +112,7 @@ export function DashboardShell({ initialDate, initialTab, accounts, summaries }:
             account={outlookAccount}
             summary={summaryState.OUTLOOK}
             date={date}
-            onDateChange={setDate}
+            onDateChange={handleDateChange}
             onSummaryChange={updateSummary}
           />
         </TabsContent>

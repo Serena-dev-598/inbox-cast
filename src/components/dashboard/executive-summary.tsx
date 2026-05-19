@@ -23,7 +23,13 @@ export function ExecutiveSummary({ summary }: Props) {
                 <Sparkles className="h-5 w-5 text-primary" />
                 AI executive summary
               </CardTitle>
-              <CardDescription>{formatDate(summary.date)} · {summary.emailAddress}</CardDescription>
+              <CardDescription>
+                {formatDate(summary.date)}
+                {" · Generated at "}
+                {formatDate(summary.updatedAt, { hour: "2-digit", minute: "2-digit" })}
+                {" · "}
+                {summary.emailAddress}
+              </CardDescription>
             </div>
             <Badge variant="info" className="hidden sm:inline-flex">
               {summary.model ?? "AI"}
