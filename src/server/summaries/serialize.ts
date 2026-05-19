@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 
+import { calendarDateFromDb } from "@/lib/utils";
 import type { SerializedSummary } from "@/types/summary";
 
 type SummaryWithInsights = Prisma.SummaryGetPayload<{
@@ -11,7 +12,7 @@ export function serializeSummary(summary: SummaryWithInsights): SerializedSummar
     id: summary.id,
     provider: summary.provider,
     emailAddress: summary.emailAddress,
-    date: summary.date.toISOString().slice(0, 10),
+    date: calendarDateFromDb(summary.date),
     totalEmails: summary.totalEmails,
     urgentCount: summary.urgentCount,
     opportunityCount: summary.opportunityCount,

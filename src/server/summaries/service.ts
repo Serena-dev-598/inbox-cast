@@ -48,7 +48,7 @@ async function persistSummary(input: {
       opportunityCount: aiResult.categoryCounts.opportunity,
       promotionalCount: aiResult.categoryCounts.promotional,
       executiveSummary: aiResult.executiveSummary,
-      audioScript: aiResult.audioScript,
+      audioScript: aiResult.executiveSummary,
       topSenders: aiResult.topSenders,
       recommendedActions: aiResult.recommendedActions,
       opportunities: aiResult.opportunities,
@@ -64,7 +64,7 @@ async function persistSummary(input: {
       opportunityCount: aiResult.categoryCounts.opportunity,
       promotionalCount: aiResult.categoryCounts.promotional,
       executiveSummary: aiResult.executiveSummary,
-      audioScript: aiResult.audioScript,
+      audioScript: aiResult.executiveSummary,
       topSenders: aiResult.topSenders,
       recommendedActions: aiResult.recommendedActions,
       opportunities: aiResult.opportunities,
@@ -112,6 +112,34 @@ async function persistSummary(input: {
   });
 }
 
+async function attachBriefingAudio(
+  summary: Awaited<ReturnType<typeof persistSummary>>,
+) {
+  const script = summary.executiveSummary.trim();
+  if (!script) {
+    return summary;
+  }
+
+  try {
+    const audio = await generateSpeech({
+      summaryId: summary.id,
+      script,
+    });
+
+    return prisma.summary.update({
+      where: { id: summary.id },
+      data: {
+        audioObjectKey: audio.objectKey,
+        audioScript: summary.executiveSummary,
+      },
+      include: { insights: { orderBy: { urgencyScore: "desc" } } },
+    });
+  } catch (error) {
+    console.error("[summaries] TTS failed; summary saved without audio:", error);
+    return summary;
+  }
+}
+
 async function fetchEmails(input: {
   userId: string;
   provider: Provider;
@@ -153,7 +181,7 @@ export async function generateDailySummary(input: {
     emails,
   });
 
-  return persistSummary({
+  const summary = await persistSummary({
     userId: input.userId,
     provider: input.provider,
     emailAddress: account.emailAddress,
@@ -161,6 +189,8 @@ export async function generateDailySummary(input: {
     emails,
     aiResult,
   });
+
+  return attachBriefingAudio(summary);
 }
 
 export async function getSummary(input: {
@@ -191,20 +221,9 @@ export async function generateSummaryAudio(input: {
     throw new Error("Generate a summary first before requesting audio.");
   }
 
-  if (!summary.audioScript || summary.audioScript.trim().length === 0) {
-    throw new Error("Summary has no audio script available.");
+  if (!summary.executiveSummary.trim()) {
+    throw new Error("Summary has no executive summary to narrate.");
   }
 
-  const audio = await generateSpeech({
-    summaryId: summary.id,
-    script: summary.audioScript,
-  });
-
-  return prisma.summary.update({
-    where: { id: summary.id },
-    data: {
-      audioObjectKey: audio.objectKey,
-    },
-    include: { insights: { orderBy: { urgencyScore: "desc" } } },
-  });
+  return attachBriefingAudio(summary);
 }

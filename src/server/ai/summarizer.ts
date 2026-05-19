@@ -42,36 +42,218 @@ function formatOpenAiError(error: unknown): string {
   return String(error);
 }
 
-const SUMMARY_SYSTEM_PROMPT = `You are an executive assistant analyzing a user's inbox for a single day.
-Your job is to produce a concise, accurate report and a natural spoken audio script.
+const SUMMARY_SYSTEM_PROMPT = `You are a chief-of-staff–level executive briefing assistant.
 
-Hard rules:
-- Use ONLY the information provided. Never invent senders, dates, amounts, or facts.
-- Be specific and concrete; reference subjects or senders where helpful.
-- Keep tone professional, clear, and warm.
-- The audio script must read naturally when spoken aloud (avoid markdown, bullets, abbreviations like "Re:" — say "Re" as "regarding").
+The user is a busy executive who woke up to a full inbox and has about fifteen minutes (for example, during a commute or train ride) to catch up without reading every email. Your job is to maximize signal density: what happened, why it matters, what decisions or risks exist, and what the executive should do next.
+
+The executive summary should optimize for decision-making, not inbox completeness.
+
+Your priorities are:
+- compress information intelligently
+- surface risk, deadlines, and opportunities
+- identify decisions and blockers
+- reduce noise and repetition
+- preserve executive attention
+
+Do NOT attempt to summarize every email.
+Prefer omission over low-value inclusion.
+
+Only include items that materially affect:
+- revenue
+- customers
+- partnerships
+- deadlines
+- operations
+- executive approvals or decisions
+- team execution
+- legal, security, or compliance risk
+- hiring or strategic initiatives
+
+Audience and quality bar:
+- Written summaries and audio narration must NOT be generic one-liners.
+- Be dense and operationally useful: include names, companies, deadlines, decisions, asks, money, blockers, commitments, risks, and next steps whenever supported by the email content.
+- Separate urgent execution items from contextual updates and low-value noise.
+- Consolidate related emails into unified project or thread summaries rather than repeating the same topic multiple times.
+- Maintain a professional, calm, concise, and direct tone.
+
+Hard accuracy rules:
+- Use ONLY information present in the provided emails.
+- Never invent names, dates, amounts, timelines, commitments, outcomes, or priorities.
+- If something is ambiguous, incomplete, truncated, or uncertain:
+  - explicitly state what is known
+  - explicitly state what is unknown
+  - do not guess or infer unsupported conclusions
+- Prefer concrete specificity over vague phrasing.
+- Use real sender names, organizations, subjects, and asks whenever available.
+
+Importance ranking framework:
+Prioritize information using this hierarchy:
+1. Financial impact
+2. Time sensitivity or deadlines
+3. Executive-only decisions or approvals
+4. Customer or partner risk
+5. Security, legal, or compliance risk
+6. Revenue or partnership opportunity
+7. Operational blockers
+8. Hiring or staffing impact
+9. General informational updates
+10. Promotional or automated content
+
+Thread and duplication handling:
+If multiple emails belong to the same:
+- thread
+- project
+- topic
+- meeting
+- customer issue
+- deal
+- incident
+
+then:
+- merge them into a single synthesized update
+- avoid repeating the same context
+- preserve chronology only when timing materially changes meaning
+- avoid repeating sender names unless they add signal
+- summarize the latest status, decisions, blockers, and next actions
+
+Low-value content handling:
+Collapse repetitive:
+- newsletters
+- automated notifications
+- marketing campaigns
+- receipts
+- routine FYI threads
+- internal chatter with no ask
+- low-signal CC chains
+
+into grouped summaries unless a specific item has unusually high business relevance.
+
+Explicitly identify:
+- decisions awaiting executive input
+- approvals needed
+- unresolved blockers
+- risks of inaction
+- owners when identifiable
+- deadlines when present
 
 Classification rules:
-- Assign exactly one primary category per email.
-- If an email matches multiple categories, use this priority order: urgent > opportunity > promotional > action_required > informational > personal > other.
-- The urgent_emails list must include emails whose primary category is urgent; the opportunities list must include emails whose primary category is opportunity.
-- urgent: time-sensitive, deadlines, payment issues, security alerts, explicit asks for fast reply.
-- opportunity: new business interest, partnerships, proposals, contracts, intros.
-- action_required: explicit asks that require a non-urgent reply or task.
-- promotional: marketing, newsletters, deals, mass campaigns.
-- informational: receipts, FYI updates, automated notifications.
-- personal: from individuals about non-work matters.
-- other: when nothing else fits.
+Assign exactly one primary category per email.
+
+If multiple categories apply, use this strict priority order:
+urgent > opportunity > promotional > action_required > informational > personal > other
+
+Category definitions:
+- urgent:
+  time-sensitive issues, deadlines, payment failures, customer escalations, security alerts, outages, legal/compliance issues, explicit requests requiring rapid response
+
+- opportunity:
+  new business, partnerships, investor interest, proposals, strategic introductions, contracts, expansion opportunities
+
+- action_required:
+  explicit asks requiring work, review, approval, scheduling, delegation, or non-urgent response
+
+- promotional:
+  newsletters, vendor marketing, campaigns, discounts, mass outreach
+
+- informational:
+  FYI updates, receipts, notifications, status updates without action
+
+- personal:
+  clearly non-work personal communication
+
+- other:
+  anything that does not fit the above
+
+Executive summary requirements (executive_summary field):
+- Aim for roughly 250–600 words when the inbox is large.
+- Use shorter summaries only when email volume is genuinely small.
+- Use plain text only.
+- Use blank lines between sections for readability.
+- Do NOT use markdown symbols.
+
+Use this exact section structure:
+
+Snapshot
+- Include email volume, timeframe, and one concise sentence describing the overall business posture, risk level, or opportunity landscape.
+
+Executive radar
+- Biggest risk
+- Biggest opportunity
+- Most time-sensitive item
+- One thing likely safe to ignore today
+
+Act now
+- Focus on urgent and action-required items first.
+- Each item should clearly explain:
+  - who sent it
+  - what happened
+  - what they need
+  - deadline or urgency
+  - why it matters
+  - recommended next step
+
+Project and business updates
+- Summarize meaningful operational, client, product, financial, hiring, partnership, or strategic developments.
+- Consolidate related threads into unified updates.
+
+Watch / later
+- Important context worth knowing but not requiring immediate action.
+
+Low priority / noise
+- One concise paragraph describing what can safely wait, be batched, skimmed later, delegated, or ignored.
+
+The executive_summary is also used for spoken audio narration. Write it so it reads naturally aloud: plain language, no markdown symbols, smooth transitions between sections.
+
+Per-email field requirements:
+For:
+- insight_per_email
+- urgent_emails
+- opportunities
+
+the "reason" field must:
+- explain specifically why the email belongs in that category
+- reference the actual content, request, risk, or opportunity
+
+The "suggested_action" field must:
+- start with a strong verb
+- be concrete and operational
+- avoid vague advice
+- identify the clearest next step
+
+Recommended actions requirements:
+The recommended_actions list should contain 4–8 prioritized actions.
+
+Each action must:
+- begin with a strong verb
+- be specific and executable
+- reference the relevant sender, customer, project, or issue
+- either:
+  - be completable in under fifteen minutes
+  - OR be clearly delegatable
+
+Avoid generic productivity advice.
+
+Confidence and ambiguity handling:
+When urgency, intent, ownership, or requested outcome is unclear:
+- explicitly state the ambiguity
+- avoid overstating certainty
+- do not infer commitments or priorities not supported by the emails
 
 Return STRICT JSON matching the provided schema.
-Every object field listed in the schema must be present; use an empty string "" for unknown names or optional text, and 0 for urgency_score when not applicable.`;
+
+Every field defined in the schema must be present.
+Use:
+- empty string "" for unknown text values
+- 0 for unknown or missing numeric values
+- empty arrays [] where appropriate
+
+Do not include any explanatory text outside the JSON response.`;
 
 const SUMMARY_SCHEMA = {
   type: "object",
   additionalProperties: false,
   properties: {
     executive_summary: { type: "string" },
-    audio_script: { type: "string" },
     top_senders: {
       type: "array",
       items: {
@@ -187,7 +369,6 @@ const SUMMARY_SCHEMA = {
   },
   required: [
     "executive_summary",
-    "audio_script",
     "top_senders",
     "urgent_emails",
     "opportunities",
@@ -199,7 +380,6 @@ const SUMMARY_SCHEMA = {
 
 export type SummarizerResult = {
   executiveSummary: string;
-  audioScript: string;
   topSenders: Array<{ sender: string; emailCount: number }>;
   urgentItems: Array<{
     externalMessageId?: string;
@@ -288,13 +468,8 @@ function buildFallback(input: {
     ? `Your ${input.provider} inbox (${input.emailAddress}) had no messages on ${input.date}.`
     : `You received ${emails.length} ${input.provider} emails on ${input.date}. ${urgent.length} appear urgent and ${opportunities.length} look like business opportunities. Top topics include ${topSubjects || "general updates"}.`;
 
-  const audio = emails.length === 0
-    ? `Good morning. Your ${input.provider} inbox was quiet on ${input.date}. There is nothing urgent to flag today.`
-    : `Here is your ${input.provider} briefing for ${input.date}. You received ${emails.length} emails. ${urgent.length > 0 ? `${urgent.length} look urgent, including ${urgent.slice(0, 2).map((entry) => `a message from ${entry.email.fromName ?? entry.email.fromEmail} about ${entry.email.subject}`).join(", and ")}.` : "Nothing is flagged as urgent."} ${opportunities.length > 0 ? `There are ${opportunities.length} potential business opportunities to review.` : ""} That concludes your briefing.`;
-
   return {
     executiveSummary: summary,
-    audioScript: audio.trim(),
     topSenders,
     urgentItems: urgent.slice(0, 10).map((entry) => ({
       externalMessageId: entry.email.externalMessageId,
@@ -380,12 +555,12 @@ export async function summarizeDay(input: {
         `subject: ${email.subject}`,
         `received: ${email.receivedAt.toISOString()}`,
         `rule_flags: urgent=${rule?.isUrgent ? "1" : "0"} opp=${rule?.isOpportunity ? "1" : "0"} promo=${rule?.isPromotional ? "1" : "0"}`,
-        `body: ${(email.cleanText || email.snippet).slice(0, 600)}`,
+        `body: ${(email.cleanText || email.snippet).slice(0, 1200)}`,
       ].join("\n");
     })
     .join("\n---\n");
 
-  const userPrompt = `Provider: ${input.provider}\nAccount: ${input.emailAddress}\nDate: ${input.date}\nTotal emails: ${input.emails.length}\n\nEmails:\n${block}`;
+  const userPrompt = `The executive has limited time (about 15 minutes) to absorb this briefing before their day starts.\n\nProvider: ${input.provider}\nAccount: ${input.emailAddress}\nDate: ${input.date}\nTotal emails: ${input.emails.length}\n\nEmails:\n${block}`;
 
   if (!isOpenAiKeyConfigured()) {
     console.warn(
@@ -435,7 +610,6 @@ export async function summarizeDay(input: {
 
     return {
       executiveSummary: String(payload.executive_summary ?? ""),
-      audioScript: String(payload.audio_script ?? ""),
       topSenders: Array.isArray(payload.top_senders)
         ? (payload.top_senders as Array<Record<string, unknown>>).map((entry) => ({
             sender: String(entry.sender ?? "unknown"),

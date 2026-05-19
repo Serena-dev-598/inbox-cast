@@ -11,7 +11,7 @@ const schema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD"),
 });
 
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 function formatGenerateError(error: unknown): { status: number; body: Record<string, string | undefined> } {
   if (error instanceof OpenAI.APIError) {
