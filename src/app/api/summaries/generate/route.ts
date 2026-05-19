@@ -3,12 +3,17 @@ import OpenAI from "openai";
 import { z } from "zod";
 
 import { auth } from "@/auth";
+import { isValidIanaTimeZone } from "@/lib/timezones";
 import { generateDailySummary } from "@/server/summaries/service";
 import { serializeSummary } from "@/server/summaries/serialize";
 
 const schema = z.object({
   provider: z.enum(["GMAIL", "OUTLOOK"]),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD"),
+  timeZone: z
+    .string()
+    .min(1)
+    .refine((value) => isValidIanaTimeZone(value), "Use a valid IANA time zone"),
 });
 
 export const maxDuration = 120;
@@ -90,6 +95,7 @@ export async function POST(request: NextRequest) {
       userId: session.user.id,
       provider: parsed.data.provider,
       date: parsed.data.date,
+      timeZone: parsed.data.timeZone,
     });
     return NextResponse.json({ summary: serializeSummary(summary) });
   } catch (error) {

@@ -17,21 +17,59 @@ import { formatDuration } from "@/lib/utils";
 
 type Props = {
   audioUrl: string | null;
+  /** Server-known length when HTML5 cannot read MP3 metadata yet. */
+  durationSecs?: number | null;
   pending?: boolean;
 };
 
-export function AudioPlayer({ audioUrl, pending = false }: Props) {
+function readDuration(audio: HTMLAudioElement): number | null {
+  const value = audio.duration;
+  if (Number.isFinite(value) && value > 0) return value;
+  return null;
+}
+
+export function AudioPlayer({ audioUrl, durationSecs, pending = false }: Props) {
   const audioRef = React.useRef<HTMLAudioElement>(null);
   const [isPlaying, setIsPlaying] = React.useState(false);
   const [progress, setProgress] = React.useState(0);
-  const [duration, setDuration] = React.useState(0);
+  const [duration, setDuration] = React.useState(() =>
+    durationSecs && durationSecs > 0 ? durationSecs : 0,
+  );
   const [currentTime, setCurrentTime] = React.useState(0);
+
+  const syncDuration = React.useCallback(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    const fromElement = readDuration(audio);
+    if (fromElement !== null) {
+      setDuration(fromElement);
+      return;
+    }
+    if (durationSecs && durationSecs > 0) {
+      setDuration(durationSecs);
+    }
+  }, [durationSecs]);
 
   React.useEffect(() => {
     setIsPlaying(false);
     setProgress(0);
     setCurrentTime(0);
-  }, [audioUrl]);
+    setDuration(durationSecs && durationSecs > 0 ? durationSecs : 0);
+  }, [audioUrl, durationSecs]);
+
+  React.useEffect(() => {
+    if (!audioUrl) return;
+    const audio = audioRef.current;
+    if (!audio) return;
+
+    const events = ["loadedmetadata", "loadeddata", "durationchange", "canplay"] as const;
+    events.forEach((event) => audio.addEventListener(event, syncDuration));
+    syncDuration();
+
+    return () => {
+      events.forEach((event) => audio.removeEventListener(event, syncDuration));
+    };
+  }, [audioUrl, syncDuration]);
 
   function togglePlay() {
     const audio = audioRef.current;
@@ -47,22 +85,22 @@ export function AudioPlayer({ audioUrl, pending = false }: Props) {
     const audio = audioRef.current;
     if (!audio) return;
     setCurrentTime(audio.currentTime);
-    if (audio.duration > 0) {
-      setProgress((audio.currentTime / audio.duration) * 100);
+    const total = readDuration(audio) ?? duration;
+    if (total > 0) {
+      setProgress((audio.currentTime / total) * 100);
     }
-  }
-
-  function onLoadedMetadata() {
-    const audio = audioRef.current;
-    if (!audio) return;
-    setDuration(audio.duration);
+    if (readDuration(audio) !== null) {
+      syncDuration();
+    }
   }
 
   function onSeek(event: React.ChangeEvent<HTMLInputElement>) {
     const audio = audioRef.current;
     if (!audio) return;
     const value = Number(event.target.value);
-    audio.currentTime = (value / 100) * audio.duration;
+    const total = readDuration(audio) ?? duration;
+    if (total <= 0) return;
+    audio.currentTime = (value / 100) * total;
     setProgress(value);
   }
 
@@ -133,6 +171,7 @@ export function AudioPlayer({ audioUrl, pending = false }: Props) {
             </div>
 
             <audio
+              key={audioUrl}
               ref={audioRef}
               src={audioUrl}
               preload="metadata"
@@ -140,7 +179,6 @@ export function AudioPlayer({ audioUrl, pending = false }: Props) {
               onPause={() => setIsPlaying(false)}
               onEnded={() => setIsPlaying(false)}
               onTimeUpdate={onTimeUpdate}
-              onLoadedMetadata={onLoadedMetadata}
             />
           </motion.div>
         ) : (

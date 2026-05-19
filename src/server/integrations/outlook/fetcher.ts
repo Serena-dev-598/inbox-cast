@@ -1,5 +1,5 @@
+import { dayRangeInTimeZone } from "@/lib/day-range";
 import { env } from "@/lib/env";
-import { isoDateToRange } from "@/lib/utils";
 import { graphGet } from "@/server/integrations/outlook/client";
 import {
   normalizeOutlookMessage,
@@ -16,10 +16,11 @@ type GraphListResponse = {
 export async function fetchOutlookEmailsForDate(input: {
   accessToken: string;
   date: string;
+  timeZone: string;
   limit?: number;
 }): Promise<NormalizedEmail[]> {
   const limit = Math.min(input.limit ?? env.EMAIL_FETCH_LIMIT, 200);
-  const { start, end } = isoDateToRange(input.date);
+  const { start, end } = dayRangeInTimeZone(input.date, input.timeZone);
   const filter = `receivedDateTime ge ${start.toISOString()} and receivedDateTime lt ${end.toISOString()}`;
   const select = [
     "id",

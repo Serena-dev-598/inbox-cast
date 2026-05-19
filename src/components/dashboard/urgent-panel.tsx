@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { formatUrgencyPercent } from "@/lib/urgency-score";
 import type { SerializedSummary } from "@/types/summary";
 
 type Item = SerializedSummary["urgentItems"][number];
@@ -48,7 +49,7 @@ export function UrgentPanel({ items }: Props) {
                     </p>
                   </div>
                   <Badge variant="destructive" className="shrink-0">
-                    {Math.round((item.urgencyScore ?? 0.5) * 100)}% urgent
+                    {formatUrgencyPercent(item.urgencyScore ?? 0.5)}% urgent
                   </Badge>
                 </div>
                 {item.reason ? (

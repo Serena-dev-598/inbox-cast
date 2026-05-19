@@ -9,8 +9,10 @@ import {
   decryptTokens,
   getConnectedAccount,
 } from "@/server/integrations/connected-account.service";
-import { generateSpeech } from "@/server/audio/tts";
-import { isoDateToRange } from "@/lib/utils";
+import { normalizeUrgencyScore } from "@/lib/urgency-score";
+import { deleteAudioFile, generateSpeech } from "@/server/audio/tts";
+import { isValidIanaTimeZone } from "@/lib/timezones";
+import { briefingDateToDb } from "@/lib/utils";
 
 type ProviderLabel = "Gmail" | "Outlook";
 
@@ -95,7 +97,7 @@ async function persistSummary(input: {
           snippet: email.snippet,
           reason: insight.reason ?? null,
           suggestedAction: insight.suggestedAction ?? null,
-          urgencyScore: insight.urgencyScore,
+          urgencyScore: normalizeUrgencyScore(insight.urgencyScore),
           externalMessageId: email.externalMessageId,
         };
       })
@@ -117,8 +119,18 @@ async function attachBriefingAudio(
 ) {
   const script = summary.executiveSummary.trim();
   if (!script) {
-    return summary;
+    if (summary.audioObjectKey) {
+      await deleteAudioFile(summary.audioObjectKey);
+    }
+    return prisma.summary.update({
+      where: { id: summary.id },
+      data: { audioObjectKey: null, audioDurationSecs: null, audioScript: "" },
+      include: { insights: { orderBy: { urgencyScore: "desc" } } },
+    });
   }
+
+  const objectKey = `${summary.id}.mp3`;
+  await deleteAudioFile(objectKey);
 
   try {
     const audio = await generateSpeech({
@@ -131,12 +143,17 @@ async function attachBriefingAudio(
       data: {
         audioObjectKey: audio.objectKey,
         audioScript: summary.executiveSummary,
+        audioDurationSecs: audio.durationSecs,
       },
       include: { insights: { orderBy: { urgencyScore: "desc" } } },
     });
   } catch (error) {
     console.error("[summaries] TTS failed; summary saved without audio:", error);
-    return summary;
+    return prisma.summary.update({
+      where: { id: summary.id },
+      data: { audioObjectKey: null, audioDurationSecs: null },
+      include: { insights: { orderBy: { urgencyScore: "desc" } } },
+    });
   }
 }
 
@@ -144,6 +161,7 @@ async function fetchEmails(input: {
   userId: string;
   provider: Provider;
   date: string;
+  timeZone: string;
 }): Promise<{ account: NonNullable<Awaited<ReturnType<typeof getConnectedAccount>>>; emails: NormalizedEmail[] }> {
   const account = await getConnectedAccount(input.userId, input.provider);
   if (!account) {
@@ -157,10 +175,12 @@ async function fetchEmails(input: {
         refreshToken: tokens.refreshToken,
         tokenExpiresAt: account.tokenExpiresAt,
         date: input.date,
+        timeZone: input.timeZone,
       })
     : await fetchOutlookEmailsForDate({
         accessToken: tokens.accessToken,
         date: input.date,
+        timeZone: input.timeZone,
       });
 
   return { account, emails };
@@ -170,9 +190,14 @@ export async function generateDailySummary(input: {
   userId: string;
   provider: Provider;
   date: string;
+  timeZone: string;
 }) {
+  if (!isValidIanaTimeZone(input.timeZone)) {
+    throw new Error("Invalid time zone. Use an IANA name such as Asia/Ho_Chi_Minh.");
+  }
+
   const { account, emails } = await fetchEmails(input);
-  const { start } = isoDateToRange(input.date);
+  const start = briefingDateToDb(input.date);
 
   const aiResult = await summarizeDay({
     date: input.date,
@@ -198,7 +223,7 @@ export async function getSummary(input: {
   provider: Provider;
   date: string;
 }) {
-  const { start } = isoDateToRange(input.date);
+  const start = briefingDateToDb(input.date);
   return prisma.summary.findUnique({
     where: {
       userId_provider_date: {

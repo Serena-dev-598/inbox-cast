@@ -1,6 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 
+import getMP3Duration from "get-mp3-duration";
+
 import { env } from "@/lib/env";
 import { getOpenAIClient } from "@/server/ai/openai";
 
@@ -8,7 +10,14 @@ export type GeneratedAudio = {
   objectKey: string;
   publicUrl: string;
   sizeBytes: number;
+  durationSecs: number | null;
 };
+
+export function mp3DurationSeconds(buffer: Buffer): number | null {
+  const ms = getMP3Duration(buffer);
+  if (!Number.isFinite(ms) || ms <= 0) return null;
+  return Math.max(1, Math.round(ms / 1000));
+}
 
 async function ensureDir(dir: string) {
   await fs.mkdir(dir, { recursive: true });
@@ -29,26 +38,37 @@ export async function generateSpeech(input: {
 
   const buffer = Buffer.from(await speech.arrayBuffer());
   const objectKey = `${input.summaryId}.mp3`;
-  const dir = path.isAbsolute(env.AUDIO_STORAGE_DIR)
-    ? env.AUDIO_STORAGE_DIR
-    : path.join(process.cwd(), env.AUDIO_STORAGE_DIR);
+  const filePath = audioFilePath(objectKey);
+  const dir = path.dirname(filePath);
   await ensureDir(dir);
-  await fs.writeFile(path.join(dir, objectKey), buffer);
+  await fs.writeFile(filePath, buffer);
 
   return {
     objectKey,
     publicUrl: `/audio/${objectKey}`,
     sizeBytes: buffer.length,
+    durationSecs: mp3DurationSeconds(buffer),
   };
 }
 
-export async function readAudioFile(objectKey: string): Promise<Buffer | null> {
+function audioFilePath(objectKey: string) {
   const dir = path.isAbsolute(env.AUDIO_STORAGE_DIR)
     ? env.AUDIO_STORAGE_DIR
     : path.join(process.cwd(), env.AUDIO_STORAGE_DIR);
-  const filePath = path.join(dir, objectKey);
+  return path.join(dir, objectKey);
+}
+
+export async function deleteAudioFile(objectKey: string): Promise<void> {
   try {
-    return await fs.readFile(filePath);
+    await fs.unlink(audioFilePath(objectKey));
+  } catch {
+    // file may not exist
+  }
+}
+
+export async function readAudioFile(objectKey: string): Promise<Buffer | null> {
+  try {
+    return await fs.readFile(audioFilePath(objectKey));
   } catch {
     return null;
   }

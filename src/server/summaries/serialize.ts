@@ -39,7 +39,10 @@ export function serializeSummary(summary: SummaryWithInsights): SerializedSummar
       urgencyScore: number;
     }>,
     audioObjectKey: summary.audioObjectKey,
-    audioUrl: summary.audioObjectKey ? `/api/audio/${summary.audioObjectKey}` : null,
+    audioDurationSecs: summary.audioDurationSecs,
+    audioUrl: summary.audioObjectKey
+      ? `/api/audio/${summary.audioObjectKey}?v=${summary.updatedAt.getTime()}`
+      : null,
     model: summary.model,
     insights: summary.insights.map((insight) => ({
       id: insight.id,

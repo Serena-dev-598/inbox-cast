@@ -3,6 +3,7 @@ import OpenAI from "openai";
 
 import { env } from "@/lib/env";
 import { getOpenAIClient } from "@/server/ai/openai";
+import { normalizeUrgencyScore } from "@/lib/urgency-score";
 import { detectRuleBasedSignals } from "@/server/ai/urgency";
 import type { NormalizedEmail } from "@/server/email/normalize";
 
@@ -209,6 +210,10 @@ For:
 - insight_per_email
 - urgent_emails
 - opportunities
+
+urgency_score (insight_per_email and urgent_emails only):
+- number from 0 to 1 only (e.g. 0.85 = highly urgent, 0.3 = mild)
+- never use 0–100 or percentages
 
 the "reason" field must:
 - explain specifically why the email belongs in that category
@@ -627,7 +632,7 @@ export async function summarizeDay(input: {
               fromName: fromName || undefined,
               reason: String(entry.reason ?? ""),
               suggestedAction: String(entry.suggested_action ?? ""),
-              urgencyScore: Number(entry.urgency_score ?? 0.6),
+              urgencyScore: normalizeUrgencyScore(Number(entry.urgency_score ?? 0.6)),
             };
           })
         : [],
@@ -665,7 +670,7 @@ export async function summarizeDay(input: {
           category: categoryToEnum(String(entry.category ?? "other")),
           reason: reason || undefined,
           suggestedAction: suggested || undefined,
-          urgencyScore: Number(entry.urgency_score ?? 0),
+          urgencyScore: normalizeUrgencyScore(Number(entry.urgency_score ?? 0)),
         };
       }),
       model: env.OPENAI_MODEL_SUMMARY,

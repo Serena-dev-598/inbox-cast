@@ -3,7 +3,8 @@ import { Provider } from "@prisma/client";
 import { requireSession } from "@/server/auth/session";
 import { listConnectedAccounts } from "@/server/integrations/connected-account.service";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
-import { isoDateToRange, todayISO } from "@/lib/utils";
+import { isValidIanaTimeZone } from "@/lib/timezones";
+import { briefingDateToDb, todayISO } from "@/lib/utils";
 import { prisma } from "@/server/db/prisma";
 import { serializeSummary } from "@/server/summaries/serialize";
 
@@ -17,16 +18,22 @@ function resolveTab(value: string | undefined) {
   return "gmail" as const;
 }
 
+function resolveTimeZone(value: string | undefined) {
+  if (value && isValidIanaTimeZone(value)) return value;
+  return "UTC";
+}
+
 export default async function DashboardPage({
   searchParams,
 }: {
-  searchParams: Promise<{ date?: string; tab?: string }>;
+  searchParams: Promise<{ date?: string; tab?: string; tz?: string }>;
 }) {
   const session = await requireSession();
   const params = await searchParams;
   const date = resolveDate(params.date);
   const tab = resolveTab(params.tab);
-  const { start } = isoDateToRange(date);
+  const timeZone = resolveTimeZone(params.tz);
+  const start = briefingDateToDb(date);
 
   const [accounts, gmailSummary, outlookSummary] = await Promise.all([
     listConnectedAccounts(session.user.id),
@@ -55,6 +62,7 @@ export default async function DashboardPage({
   return (
     <DashboardShell
       initialDate={date}
+      initialTimeZone={timeZone}
       initialTab={tab}
       accounts={accounts.map((account) => ({
         id: account.id,

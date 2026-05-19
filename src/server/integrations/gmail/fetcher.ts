@@ -1,5 +1,5 @@
+import { gmailUnixSearchQuery } from "@/lib/day-range";
 import { env } from "@/lib/env";
-import { isoDateToRange } from "@/lib/utils";
 import { createGmailClient } from "@/server/integrations/gmail/client";
 import {
   normalizeGmailMessage,
@@ -11,6 +11,7 @@ export async function fetchGmailEmailsForDate(input: {
   refreshToken?: string;
   tokenExpiresAt?: Date | null;
   date: string;
+  timeZone: string;
   limit?: number;
 }): Promise<NormalizedEmail[]> {
   const limit = Math.min(input.limit ?? env.EMAIL_FETCH_LIMIT, 200);
@@ -20,14 +21,10 @@ export async function fetchGmailEmailsForDate(input: {
     tokenExpiresAt: input.tokenExpiresAt,
   });
 
-  const { start, end } = isoDateToRange(input.date);
-  const afterSec = Math.floor(start.getTime() / 1000);
-  const beforeSec = Math.floor(end.getTime() / 1000);
-
   const list = await gmail.users.messages.list({
     userId: "me",
     labelIds: ["INBOX"],
-    q: `after:${afterSec} before:${beforeSec}`,
+    q: gmailUnixSearchQuery(input.date, input.timeZone),
     maxResults: limit,
   });
 

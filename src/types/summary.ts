@@ -31,6 +31,7 @@ export type SerializedSummary = {
     urgencyScore: number;
   }>;
   audioObjectKey: string | null;
+  audioDurationSecs: number | null;
   audioUrl: string | null;
   model: string | null;
   insights: Array<{

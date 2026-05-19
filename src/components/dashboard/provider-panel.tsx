@@ -7,7 +7,9 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   AlertTriangle,
   CalendarDays,
+  ChevronDown,
   CircleSlash,
+  Globe,
   Link2Off,
   Loader2,
   PlugZap,
@@ -20,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { SummaryCards } from "@/components/dashboard/summary-cards";
 import { ExecutiveSummary } from "@/components/dashboard/executive-summary";
 import { UrgentPanel } from "@/components/dashboard/urgent-panel";
@@ -28,7 +31,8 @@ import { TopSenders } from "@/components/dashboard/top-senders";
 import { RecommendedActions } from "@/components/dashboard/recommended-actions";
 import { InsightsGroupedByCategory } from "@/components/dashboard/insights-grouped";
 import { AudioPlayer } from "@/components/dashboard/audio-player";
-import { todayISO } from "@/lib/utils";
+import { briefingTimeZoneGroups } from "@/lib/timezones";
+import { cn, todayISO } from "@/lib/utils";
 import type { ConnectedAccountSummary, SerializedSummary } from "@/types/summary";
 
 export type SummaryUpdater = (
@@ -36,13 +40,22 @@ export type SummaryUpdater = (
   next: SerializedSummary | null,
 ) => void;
 
+const briefingFieldClass = cn(
+  "flex h-10 w-full rounded-md border border-input bg-background text-sm text-foreground shadow-sm",
+  "transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+  "focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+  "disabled:cursor-not-allowed disabled:opacity-50",
+);
+
 type Props = {
   provider: Provider;
   label: "Gmail" | "Outlook";
   account: ConnectedAccountSummary | null;
   summary: SerializedSummary | null;
   date: string;
+  timeZone: string;
   onDateChange: (date: string) => void;
+  onTimeZoneChange: (timeZone: string) => void;
   onSummaryChange: SummaryUpdater;
 };
 
@@ -52,12 +65,19 @@ export function ProviderPanel({
   account,
   summary,
   date,
+  timeZone,
   onDateChange,
+  onTimeZoneChange,
   onSummaryChange,
 }: Props) {
   const router = useRouter();
   const [summarizing, setSummarizing] = React.useState(false);
   const [disconnecting, setDisconnecting] = React.useState(false);
+
+  const timeZoneGroups = React.useMemo(
+    () => briefingTimeZoneGroups(timeZone),
+    [timeZone],
+  );
 
   const providerKey = provider === Provider.GMAIL ? "gmail" : "outlook";
   const isConnected = Boolean(account);
@@ -73,7 +93,7 @@ export function ProviderPanel({
       const response = await fetch("/api/summaries/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ provider, date }),
+        body: JSON.stringify({ provider, date, timeZone }),
       });
       const data = (await response.json()) as {
         summary?: SerializedSummary;
@@ -84,7 +104,7 @@ export function ProviderPanel({
         onSummaryChange(provider, data.summary);
       }
       toast.success(`Generated ${label} briefing and audio for ${date}`);
-      router.replace(`/dashboard?date=${date}&tab=${providerKey}`);
+      router.replace(`/dashboard?date=${date}&tz=${encodeURIComponent(timeZone)}&tab=${providerKey}`);
       router.refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to summarize");
@@ -163,37 +183,67 @@ export function ProviderPanel({
             )}
           </div>
         </CardHeader>
-        <CardContent>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-            <div className="space-y-1.5">
-              <label
-                htmlFor={`${providerKey}-date`}
-                className="text-sm font-medium text-muted-foreground"
-              >
+        <CardContent className="space-y-4">
+          <div className="grid gap-x-5 gap-y-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto] lg:items-end">
+            <div className="space-y-2">
+              <Label htmlFor={`${providerKey}-date`} className="text-muted-foreground">
                 Briefing date
-              </label>
+              </Label>
               <div className="relative">
-                <CalendarDays className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <CalendarDays className="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   id={`${providerKey}-date`}
                   type="date"
                   value={date}
                   max={todayISO()}
                   onChange={(event) => onDateChange(event.target.value)}
-                  className="pl-9"
+                  className={cn(
+                    briefingFieldClass,
+                    "h-10 py-0 pl-9 pr-10",
+                    "[&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:right-0",
+                    "[&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-10",
+                    "[&::-webkit-calendar-picker-indicator]:cursor-pointer",
+                    "[&::-webkit-calendar-picker-indicator]:opacity-0",
+                  )}
                 />
               </div>
             </div>
-            <div className="flex flex-1 flex-wrap gap-2 sm:justify-end">
+            <div className="space-y-2">
+              <Label htmlFor={`${providerKey}-timezone`} className="text-muted-foreground">
+                Time zone
+              </Label>
+              <div className="relative">
+                <Globe className="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <select
+                  id={`${providerKey}-timezone`}
+                  value={timeZone}
+                  onChange={(event) => onTimeZoneChange(event.target.value)}
+                  className={cn(briefingFieldClass, "appearance-none pl-9 pr-9")}
+                >
+                  {timeZoneGroups.map((group) => (
+                    <optgroup key={group.region} label={group.region}>
+                      {group.options.map((option) => (
+                        <option key={option.id} value={option.id}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+                <ChevronDown className="pointer-events-none absolute right-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              </div>
+            </div>
+            <div className="flex sm:col-span-2 lg:col-span-1 lg:items-end lg:justify-end">
               <Button
                 variant="gradient"
+                className="h-10 w-full sm:w-auto"
                 onClick={summarize}
                 disabled={!isConnected || summarizing}
               >
                 {summarizing ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />{" "}
-                    {summary ? "Regenerating…" : "Summarizing…"}
+                    {summaryForDate ? "Regenerating…" : "Summarizing…"}
                   </>
                 ) : summaryForDate ? (
                   <>
@@ -207,6 +257,9 @@ export function ProviderPanel({
               </Button>
             </div>
           </div>
+          <p className="-mt-1 text-xs leading-relaxed text-muted-foreground">
+            Inbox emails for this calendar day in the selected zone.
+          </p>
         </CardContent>
       </Card>
 
@@ -240,7 +293,10 @@ export function ProviderPanel({
                 <InsightsGroupedByCategory insights={summaryForDate.insights} />
               </div>
               <div className="space-y-6">
-                <AudioPlayer audioUrl={summaryForDate.audioUrl} />
+                <AudioPlayer
+                  audioUrl={summaryForDate.audioUrl}
+                  durationSecs={summaryForDate.audioDurationSecs}
+                />
                 <TopSenders senders={summaryForDate.topSenders} />
                 <RecommendedActions actions={summaryForDate.recommendedActions} />
               </div>

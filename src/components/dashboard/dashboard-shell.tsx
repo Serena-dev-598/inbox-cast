@@ -7,11 +7,18 @@ import { Provider } from "@prisma/client";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ProviderPanel } from "@/components/dashboard/provider-panel";
 import { GmailIcon, OutlookIcon } from "@/components/dashboard/provider-icons";
+import {
+  getBrowserTimeZone,
+  isValidIanaTimeZone,
+  readStoredBriefingTimeZone,
+  writeStoredBriefingTimeZone,
+} from "@/lib/timezones";
 import { todayISO } from "@/lib/utils";
 import type { ConnectedAccountSummary, SerializedSummary } from "@/types/summary";
 
 type Props = {
   initialDate: string;
+  initialTimeZone: string;
   initialTab: "gmail" | "outlook";
   accounts: ConnectedAccountSummary[];
   summaries: {
@@ -20,7 +27,20 @@ type Props = {
   };
 };
 
-export function DashboardShell({ initialDate, initialTab, accounts, summaries }: Props) {
+function resolveClientTimeZone(initialTimeZone: string): string {
+  if (initialTimeZone !== "UTC") return initialTimeZone;
+  const stored = readStoredBriefingTimeZone();
+  if (stored) return stored;
+  return getBrowserTimeZone();
+}
+
+export function DashboardShell({
+  initialDate,
+  initialTimeZone,
+  initialTab,
+  accounts,
+  summaries,
+}: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -28,13 +48,17 @@ export function DashboardShell({ initialDate, initialTab, accounts, summaries }:
   const outlookAccount = accounts.find((a) => a.provider === Provider.OUTLOOK) ?? null;
 
   const [date, setDate] = React.useState(initialDate);
+  const [timeZone, setTimeZone] = React.useState(() => resolveClientTimeZone(initialTimeZone));
   const [tab, setTab] = React.useState<"gmail" | "outlook">(initialTab);
   const [summaryState, setSummaryState] = React.useState(summaries);
 
   React.useEffect(() => {
     setDate(initialDate);
     setTab(initialTab);
-  }, [initialDate, initialTab]);
+    if (initialTimeZone !== "UTC" && isValidIanaTimeZone(initialTimeZone)) {
+      setTimeZone(initialTimeZone);
+    }
+  }, [initialDate, initialTab, initialTimeZone]);
 
   React.useEffect(() => {
     setSummaryState(summaries);
@@ -48,26 +72,43 @@ export function DashboardShell({ initialDate, initialTab, accounts, summaries }:
   );
 
   const pushState = React.useCallback(
-    (next: { date?: string; tab?: "gmail" | "outlook" }) => {
+    (next: { date?: string; timeZone?: string; tab?: "gmail" | "outlook" }) => {
       const params = new URLSearchParams(searchParams.toString());
       params.set("date", next.date ?? date);
+      params.set("tz", next.timeZone ?? timeZone);
       params.set("tab", next.tab ?? tab);
       router.replace(`/dashboard?${params.toString()}`, { scroll: false });
     },
-    [date, tab, router, searchParams],
+    [date, timeZone, tab, router, searchParams],
   );
 
-  const handleDateChange = React.useCallback((nextDate: string) => {
-    setDate(nextDate);
+  const clearSummaries = React.useCallback(() => {
     setSummaryState({ GMAIL: null, OUTLOOK: null });
   }, []);
 
+  const handleDateChange = React.useCallback(
+    (nextDate: string) => {
+      setDate(nextDate);
+      clearSummaries();
+    },
+    [clearSummaries],
+  );
+
+  const handleTimeZoneChange = React.useCallback(
+    (nextTimeZone: string) => {
+      setTimeZone(nextTimeZone);
+      writeStoredBriefingTimeZone(nextTimeZone);
+      clearSummaries();
+    },
+    [clearSummaries],
+  );
+
   React.useEffect(() => {
-    if (date !== initialDate || tab !== initialTab) {
-      pushState({ date, tab });
+    if (date !== initialDate || tab !== initialTab || timeZone !== initialTimeZone) {
+      pushState({ date, timeZone, tab });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [date, tab]);
+  }, [date, timeZone, tab]);
 
   React.useEffect(() => {
     const max = todayISO();
@@ -79,7 +120,7 @@ export function DashboardShell({ initialDate, initialTab, accounts, summaries }:
       <div className="space-y-1">
         <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Dashboard</h1>
         <p className="text-muted-foreground">
-          Connect Gmail or Outlook, pick a date, and generate your AI briefing.
+          Connect Gmail or Outlook, pick a date and time zone, and generate your AI briefing.
         </p>
       </div>
 
@@ -100,7 +141,9 @@ export function DashboardShell({ initialDate, initialTab, accounts, summaries }:
             account={gmailAccount}
             summary={summaryState.GMAIL}
             date={date}
+            timeZone={timeZone}
             onDateChange={handleDateChange}
+            onTimeZoneChange={handleTimeZoneChange}
             onSummaryChange={updateSummary}
           />
         </TabsContent>
@@ -112,7 +155,9 @@ export function DashboardShell({ initialDate, initialTab, accounts, summaries }:
             account={outlookAccount}
             summary={summaryState.OUTLOOK}
             date={date}
+            timeZone={timeZone}
             onDateChange={handleDateChange}
+            onTimeZoneChange={handleTimeZoneChange}
             onSummaryChange={updateSummary}
           />
         </TabsContent>
