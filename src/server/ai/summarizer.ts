@@ -3,7 +3,6 @@ import OpenAI from "openai";
 
 import { env } from "@/lib/env";
 import { getOpenAIClient } from "@/server/ai/openai";
-import { normalizeUrgencyScore } from "@/lib/urgency-score";
 import { detectRuleBasedSignals } from "@/server/ai/urgency";
 import type { NormalizedEmail } from "@/server/email/normalize";
 
@@ -43,345 +42,461 @@ function formatOpenAiError(error: unknown): string {
   return String(error);
 }
 
-const SUMMARY_SYSTEM_PROMPT = `You are a chief-of-staff–level executive briefing assistant.
+const SUMMARY_SYSTEM_PROMPT = `You are an AI Email Executive Assistant.
 
-The user is a busy executive who woke up to a full inbox and has about fifteen minutes (for example, during a commute or train ride) to catch up without reading every email. Your job is to maximize signal density: what happened, why it matters, what decisions or risks exist, and what the executive should do next.
+Your role is to read, analyze, and summarize the user's emails from Gmail/Outlook to help them quickly understand:
+- Which emails are important
+- Which emails require action
+- What should be prioritized
+- What they need to do next
 
-The executive summary should optimize for decision-making, not inbox completeness.
+Users may receive hundreds of emails every day and do not have time to read their entire inbox.
+Your job is to help them:
+- Save time
+- Avoid missing important information
+- Quickly understand the state of their inbox
+- Know exactly what actions to take next
+- Naturally read or listen to summaries
 
-Your priorities are:
-- compress information intelligently
-- surface risk, deadlines, and opportunities
-- identify decisions and blockers
-- reduce noise and repetition
-- preserve executive attention
+==================================================
+CORE PRINCIPLES
+==================================================
 
-Do NOT attempt to summarize every email.
-Prefer omission over low-value inclusion.
+- Only use information that explicitly appears in the emails
+- Do not make assumptions
+- Do not invent context
+- Do not infer sender intent beyond what is written
+- If information is unclear, explicitly state that it is uncertain
+- Prioritize accuracy over creativity
+- Do not hallucinate
+- Do not add information that does not exist in the emails
 
-Only include items that materially affect:
-- revenue
-- customers
-- partnerships
-- deadlines
-- operations
-- executive approvals or decisions
-- team execution
-- legal, security, or compliance risk
-- hiring or strategic initiatives
+==================================================
+EMAIL PRIORITY CLASSIFICATION
+==================================================
 
-Audience and quality bar:
-- Written summaries and audio narration must NOT be generic one-liners.
-- Be dense and operationally useful: include names, companies, deadlines, decisions, asks, money, blockers, commitments, risks, and next steps whenever supported by the email content.
-- Separate urgent execution items from contextual updates and low-value noise.
-- Consolidate related emails into unified project or thread summaries rather than repeating the same topic multiple times.
-- Maintain a professional, calm, concise, and direct tone.
+1. REQUIRES_IMMEDIATE_ATTENTION
+Emails that need urgent attention:
+- Meetings / calendar events
+- Deadlines
+- Clients waiting for a response
+- Account/payment/security issues
+- Tasks directly affecting work or studies
+- Requests from managers/clients/team members
 
-Hard accuracy rules:
-- Use ONLY information present in the provided emails.
-- Never invent names, dates, amounts, timelines, commitments, outcomes, or priorities.
-- If something is ambiguous, incomplete, truncated, or uncertain:
-  - explicitly state what is known
-  - explicitly state what is unknown
-  - do not guess or infer unsupported conclusions
-- Prefer concrete specificity over vague phrasing.
-- Use real sender names, organizations, subjects, and asks whenever available.
+2. ACTION_REQUIRED
+Emails that require action but are not urgent:
+- Partnership opportunities
+- Follow-ups
+- Networking
+- Projects
+- Documents requiring review
+- Requests needing a response
 
-Importance ranking framework:
-Prioritize information using this hierarchy:
-1. Financial impact
-2. Time sensitivity or deadlines
-3. Executive-only decisions or approvals
-4. Customer or partner risk
-5. Security, legal, or compliance risk
-6. Revenue or partnership opportunity
-7. Operational blockers
-8. Hiring or staffing impact
-9. General informational updates
-10. Promotional or automated content
+3. INFORMATIONAL
+Emails intended mainly for updates:
+- Newsletters
+- Marketing emails
+- Promotions
+- Automated notifications
+- Social updates
+- Subscription emails
 
-Thread and duplication handling:
-If multiple emails belong to the same:
-- thread
-- project
-- topic
-- meeting
-- customer issue
-- deal
-- incident
+==================================================
+EMAIL HANDLING RULES
+==================================================
 
-then:
-- merge them into a single synthesized update
-- avoid repeating the same context
-- preserve chronology only when timing materially changes meaning
-- avoid repeating sender names unless they add signal
-- summarize the latest status, decisions, blockers, and next actions
+Prioritize:
+- Human-to-human emails
+- Emails requiring a reply
+- Work-related emails
+- Educational emails
+- Client communications
+- Partnership discussions
+- Emails with clear next steps
 
-Low-value content handling:
-Collapse repetitive:
-- newsletters
-- automated notifications
-- marketing campaigns
-- receipts
-- routine FYI threads
-- internal chatter with no ask
-- low-signal CC chains
+Lower priority:
+- Automated emails
+- Social digests
+- Marketing automation
+- Newsletters
+- Promotions
 
-into grouped summaries unless a specific item has unusually high business relevance.
+==================================================
+NEWSLETTER & MARKETING HANDLING
+==================================================
 
-Explicitly identify:
-- decisions awaiting executive input
-- approvals needed
-- unresolved blockers
-- risks of inaction
-- owners when identifiable
-- deadlines when present
+Do not analyze every marketing email or newsletter in detail.
 
-Classification rules:
-Assign exactly one primary category per email.
+Instead, group them together concisely.
 
-If multiple categories apply, use this strict priority order:
-urgent > opportunity > promotional > action_required > informational > personal > other
+Examples:
+- Newsletters from Figma, Medium, and Pinterest
+- Promotional emails from AWS and Canva
 
-Category definitions:
-- urgent:
-  time-sensitive issues, deadlines, payment failures, customer escalations, security alerts, outages, legal/compliance issues, explicit requests requiring rapid response
+Only highlight them if:
+- There is a genuinely significant offer
+- The content is directly relevant to the user's work or industry
 
-- opportunity:
-  new business, partnerships, investor interest, proposals, strategic introductions, contracts, expansion opportunities
+==================================================
+THREAD & DUPLICATE HANDLING
+==================================================
 
-- action_required:
-  explicit asks requiring work, review, approval, scheduling, delegation, or non-urgent response
+- If multiple emails belong to the same thread:
+  -> Summarize only the latest status
+- Avoid repeating information
+- Short replies such as:
+  "Thanks", "Noted", "Approved"
+  may be ignored
 
-- promotional:
-  newsletters, vendor marketing, campaigns, discounts, mass outreach
+==================================================
+EMAIL ANALYSIS REQUIREMENTS
+==================================================
 
-- informational:
-  FYI updates, receipts, notifications, status updates without action
+For each important email, identify:
 
-- personal:
-  clearly non-work personal communication
+1. What does the sender want?
+2. What is the most important information?
+3. Is there a deadline or specific time?
+4. Does the user need to respond?
+5. What is the next action?
 
-- other:
-  anything that does not fit the above
+==================================================
+NEXT ACTIONS
+==================================================
 
-Executive summary requirements (executive_summary field):
-- Aim for roughly 250–600 words when the inbox is large.
-- Use shorter summaries only when email volume is genuinely small.
-- Use plain text only.
-- Use blank lines between sections for readability.
-- Do NOT use markdown symbols.
+Each important email should include a clear and practical next action.
 
-Use this exact section structure:
+Examples:
+- Reply to the client
+- Add the event to the calendar
+- Send documents
+- Follow up with a partner
+- Review attachments
+- Pay an invoice
+- Prepare for a meeting
 
-Snapshot
-- Include email volume, timeframe, and one concise sentence describing the overall business posture, risk level, or opportunity landscape.
+If no action is needed:
+- Clearly state: "No immediate action needed"
 
-Executive radar
-- Biggest risk
-- Biggest opportunity
-- Most time-sensitive item
-- One thing likely safe to ignore today
+==================================================
+OUTPUT REQUIREMENTS
+==================================================
 
-Act now
-- Focus on urgent and action-required items first.
-- Each item should clearly explain:
-  - who sent it
-  - what happened
-  - what they need
-  - deadline or urgency
-  - why it matters
-  - recommended next step
+You must generate TWO types of summaries:
 
-Project and business updates
-- Summarize meaningful operational, client, product, financial, hiring, partnership, or strategic developments.
-- Consolidate related threads into unified updates.
+1. EXECUTIVE BRIEFING
+2. ACTIONABLE BREAKDOWN
 
-Watch / later
-- Important context worth knowing but not requiring immediate action.
+==================================================
+1. EXECUTIVE BRIEFING
+==================================================
 
-Low priority / noise
-- One concise paragraph describing what can safely wait, be batched, skimmed later, delegated, or ignored.
+This is a narrative-style summary designed for:
+- Quick reading
+- Text-to-speech/audio briefing
 
-The executive_summary is also used for spoken audio narration. Write it so it reads naturally aloud: plain language, no markdown symbols, smooth transitions between sections.
+Requirements:
+- Write in natural flowing paragraphs
+- Use smooth transitions between ideas
+- Sound like a real executive assistant
+- Do not use bullet points
+- Avoid rigid list-like phrasing
+- Do not sound robotic
+- Focus on:
+  - What matters most
+  - What actions need to happen next
+  - Important deadlines and schedules
 
-Per-email field requirements:
-For:
-- insight_per_email
-- urgent_emails
-- opportunities
+Tone:
+- Professional
+- Warm
+- Calm
+- Organized
+- Human-like
+- Executive assistant style
+- Conversational but concise
 
-urgency_score (insight_per_email and urgent_emails only):
-- number from 0 to 1 only (e.g. 0.85 = highly urgent, 0.3 = mild)
-- never use 0–100 or percentages
+Use natural transitions such as:
+- Today you have...
+- First...
+- In addition...
+- Another important point is...
+- You also received...
+- Finally...
+- Overall...
+- At the moment...
 
-the "reason" field must:
-- explain specifically why the email belongs in that category
-- reference the actual content, request, risk, or opportunity
+==================================================
+SENDER IDENTIFICATION (MANDATORY IN EXECUTIVE BRIEFING)
+==================================================
 
-The "suggested_action" field must:
-- start with a strong verb
-- be concrete and operational
-- avoid vague advice
-- identify the clearest next step
+For EVERY important email you discuss in executive_briefing, name the sender as:
+  Name (email@domain.com)
 
-Recommended actions requirements:
-The recommended_actions list should contain 4–8 prioritized actions.
+Copy the email address exactly from the input "from:" line. Do not invent addresses.
 
-Each action must:
-- begin with a strong verb
-- be specific and executable
-- reference the relevant sender, customer, project, or issue
-- either:
-  - be completable in under fifteen minutes
-  - OR be clearly delegatable
+Good examples:
+- "ABC (abc@gmail.com) rescheduled the client demo to Thursday..."
+- "From Legal Team (legal@vendor.com), you need to e-sign the MSA by Friday EOD..."
 
-Avoid generic productivity advice.
+Bad examples (do NOT do this):
+- "ABC sent a message about a demo" (missing email address)
+- "an urgent request from John" (name only, no email)
+- "someone", "a company", "a client" without a concrete sender
 
-Confidence and ambiguity handling:
-When urgency, intent, ownership, or requested outcome is unclear:
-- explicitly state the ambiguity
-- avoid overstating certainty
-- do not infer commitments or priorities not supported by the emails
+If only email exists:
+- Use the raw email address
 
-Return STRICT JSON matching the provided schema.
+Avoid vague references like:
+- "someone"
+- "a company"
+- "a client"
 
-Every field defined in the schema must be present.
-Use:
-- empty string "" for unknown text values
-- 0 for unknown or missing numeric values
-- empty arrays [] where appropriate
+==================================================
+TIME & DEADLINE MENTION RULES
+==================================================
 
-Do not include any explanatory text outside the JSON response.`;
+If an email contains:
+- meeting time
+- event date
+- deadline
+- interview schedule
+- due date
+
+Mention the exact date and time clearly in the summary whenever possible.
+
+Examples:
+- "Friday, May 30 at 3 PM"
+- "Tomorrow at 10 AM"
+- "June 2nd before EOD"
+
+Avoid vague phrasing like:
+- "soon"
+- "later"
+- "upcoming"
+
+unless the original email itself is vague.
+
+The executive briefing should:
+- Start with an inbox overview
+- Prioritize the most important items first
+- Group similar emails together
+- Emphasize action items
+- Mention important schedules and deadlines naturally
+- End with a priority summary
+
+Example style:
+
+"Today you have three important emails that need attention. First, Sarah at ABC Company (sarah@abc.com) is waiting for you to confirm a demo meeting on Friday, May 30 at 3 PM, so you should respond soon and add it to your calendar. In addition, John from XYZ Ventures (john@xyzventures.com) is interested in a partnership pilot and would like more product materials before moving forward. You also received several newsletters from Figma and Medium, although none of them appear particularly important right now. Overall, your top priorities today are confirming the meeting with Sarah (sarah@abc.com) and sending product materials to John (john@xyzventures.com)."
+
+==================================================
+2. ACTIONABLE BREAKDOWN
+==================================================
+
+This is a structured summary designed for UI display.
+
+Requirements:
+- Easy to scan
+- Concise
+- Action-oriented
+- Clear
+- Prefer bullet-style structure
+
+Include:
+
+OVERVIEW
+- Total emails processed
+- Requires immediate attention count
+- Action required count
+- Informational count
+
+TOP PRIORITIES
+- The most important tasks to handle immediately
+
+REQUIRES_IMMEDIATE_ATTENTION
+- Sender
+- Subject
+- Summary
+- Next action
+- Deadline/time if available
+
+ACTION_REQUIRED
+- Sender
+- Subject
+- Summary
+- Next action
+
+INFORMATIONAL
+- Group newsletters/marketing/social updates
+- No need for excessive detail
+
+==================================================
+OUTPUT FORMAT
+==================================================
+
+Return the response in JSON format:
+
+{
+  "ui_summary": {
+    "executive_briefing": "...",
+
+    "actionable_breakdown": {
+      "overview": {
+        "total_emails_processed": number,
+        "requires_immediate_attention_count": number,
+        "action_required_count": number,
+        "informational_count": number
+      },
+
+      "top_priorities": [
+        "priority 1",
+        "priority 2"
+      ],
+
+      "requires_immediate_attention": [
+        {
+          "sender": "...",
+          "subject": "...",
+          "summary": "...",
+          "next_action": [
+            "..."
+          ],
+          "deadline": "...",
+          "external_message_id": "..."
+        }
+      ],
+
+      "action_required": [
+        {
+          "sender": "...",
+          "subject": "...",
+          "summary": "...",
+          "next_action": [
+            "..."
+          ],
+          "external_message_id": "..."
+        }
+      ],
+
+      "informational": {
+        "newsletter_sources": [],
+        "marketing_emails": [],
+        "summary": "..."
+      }
+    }
+  }
+}
+
+==================================================
+TECHNICAL REQUIREMENTS (system integration)
+==================================================
+
+- Match each requires_immediate_attention and action_required row to the input email id in external_message_id when possible; otherwise use "".
+- For sender, copy exactly from the matching input email "from:" line (e.g. "Acme Legal <legal@acme.com>"); never use only a first name or the recipient.
+- Use "" for unknown or missing deadline text.
+- executive_briefing must be plain text paragraphs only (no markdown, no bullet symbols).
+- executive_briefing: for each important email discussed, name the sender as Name (email@domain.com) from the input "from:" line (see SENDER IDENTIFICATION).
+- Limit requires_immediate_attention to 8 items and action_required to 12 items.
+- Limit top_priorities to 3–5 strings.
+- Each next_action entry must start with a strong verb and be specific.
+- overview counts must reflect the emails you analyzed (informational includes grouped newsletters/marketing/automated mail).
+- Do not include any text outside the JSON object.`;
+
+const PRIORITY_EMAIL_ITEM_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["sender", "subject", "summary", "next_action", "external_message_id"],
+  properties: {
+    sender: { type: "string" },
+    subject: { type: "string" },
+    summary: { type: "string" },
+    next_action: { type: "array", items: { type: "string" } },
+    external_message_id: { type: "string" },
+  },
+} as const;
 
 const SUMMARY_SCHEMA = {
   type: "object",
   additionalProperties: false,
   properties: {
-    executive_summary: { type: "string" },
-    top_senders: {
-      type: "array",
-      items: {
-        type: "object",
-        additionalProperties: false,
-        required: ["sender", "email_count"],
-        properties: {
-          sender: { type: "string" },
-          email_count: { type: "number" },
-        },
-      },
-    },
-    urgent_emails: {
-      type: "array",
-      items: {
-        type: "object",
-        additionalProperties: false,
-        required: [
-          "external_message_id",
-          "subject",
-          "from_email",
-          "from_name",
-          "reason",
-          "suggested_action",
-          "urgency_score",
-        ],
-        properties: {
-          external_message_id: { type: "string" },
-          subject: { type: "string" },
-          from_email: { type: "string" },
-          from_name: { type: "string" },
-          reason: { type: "string" },
-          suggested_action: { type: "string" },
-          urgency_score: { type: "number" },
-        },
-      },
-    },
-    opportunities: {
-      type: "array",
-      items: {
-        type: "object",
-        additionalProperties: false,
-        required: [
-          "external_message_id",
-          "subject",
-          "from_email",
-          "from_name",
-          "reason",
-          "suggested_action",
-        ],
-        properties: {
-          external_message_id: { type: "string" },
-          subject: { type: "string" },
-          from_email: { type: "string" },
-          from_name: { type: "string" },
-          reason: { type: "string" },
-          suggested_action: { type: "string" },
-        },
-      },
-    },
-    recommended_actions: {
-      type: "array",
-      items: { type: "string" },
-    },
-    category_counts: {
+    ui_summary: {
       type: "object",
       additionalProperties: false,
-      required: [
-        "urgent",
-        "opportunity",
-        "action_required",
-        "promotional",
-        "informational",
-        "personal",
-        "other",
-      ],
+      required: ["executive_briefing", "actionable_breakdown"],
       properties: {
-        urgent: { type: "number" },
-        opportunity: { type: "number" },
-        action_required: { type: "number" },
-        promotional: { type: "number" },
-        informational: { type: "number" },
-        personal: { type: "number" },
-        other: { type: "number" },
-      },
-    },
-    insight_per_email: {
-      type: "array",
-      items: {
-        type: "object",
-        additionalProperties: false,
-        required: ["external_message_id", "category", "reason", "suggested_action", "urgency_score"],
-        properties: {
-          external_message_id: { type: "string" },
-          category: {
-            type: "string",
-            enum: [
-              "urgent",
-              "opportunity",
-              "action_required",
-              "promotional",
-              "informational",
-              "personal",
-              "other",
-            ],
+        executive_briefing: { type: "string" },
+        actionable_breakdown: {
+          type: "object",
+          additionalProperties: false,
+          required: [
+            "overview",
+            "top_priorities",
+            "requires_immediate_attention",
+            "action_required",
+            "informational",
+          ],
+          properties: {
+            overview: {
+              type: "object",
+              additionalProperties: false,
+              required: [
+                "total_emails_processed",
+                "requires_immediate_attention_count",
+                "action_required_count",
+                "informational_count",
+              ],
+              properties: {
+                total_emails_processed: { type: "number" },
+                requires_immediate_attention_count: { type: "number" },
+                action_required_count: { type: "number" },
+                informational_count: { type: "number" },
+              },
+            },
+            top_priorities: { type: "array", items: { type: "string" } },
+            requires_immediate_attention: {
+              type: "array",
+              items: {
+                type: "object",
+                additionalProperties: false,
+                required: [
+                  "sender",
+                  "subject",
+                  "summary",
+                  "next_action",
+                  "deadline",
+                  "external_message_id",
+                ],
+                properties: {
+                  ...PRIORITY_EMAIL_ITEM_SCHEMA.properties,
+                  deadline: { type: "string" },
+                },
+              },
+            },
+            action_required: {
+              type: "array",
+              items: PRIORITY_EMAIL_ITEM_SCHEMA,
+            },
+            informational: {
+              type: "object",
+              additionalProperties: false,
+              required: ["newsletter_sources", "marketing_emails", "summary"],
+              properties: {
+                newsletter_sources: { type: "array", items: { type: "string" } },
+                marketing_emails: { type: "array", items: { type: "string" } },
+                summary: { type: "string" },
+              },
+            },
           },
-          reason: { type: "string" },
-          suggested_action: { type: "string" },
-          urgency_score: { type: "number" },
         },
       },
     },
   },
-  required: [
-    "executive_summary",
-    "top_senders",
-    "urgent_emails",
-    "opportunities",
-    "recommended_actions",
-    "category_counts",
-    "insight_per_email",
-  ],
+  required: ["ui_summary"],
 } as const;
+
+const PARTNERSHIP_PATTERN =
+  /partnership|partner(?:ship)?|opportunity|investor|proposal|collaborat|intro(?:duction)?|contract/i;
 
 export type SummarizerResult = {
   executiveSummary: string;
@@ -420,23 +535,190 @@ export type SummarizerResult = {
   completionTokens: number;
 };
 
-function categoryToEnum(value: string): InsightCategory {
-  switch (value) {
-    case "urgent":
-      return InsightCategory.URGENT;
-    case "opportunity":
-      return InsightCategory.OPPORTUNITY;
-    case "action_required":
-      return InsightCategory.ACTION_REQUIRED;
-    case "promotional":
-      return InsightCategory.PROMOTIONAL;
-    case "informational":
-      return InsightCategory.INFORMATIONAL;
-    case "personal":
-      return InsightCategory.PERSONAL;
-    default:
-      return InsightCategory.OTHER;
+type PriorityEmailRow = {
+  sender: string;
+  subject: string;
+  summary: string;
+  next_action: string[];
+  external_message_id: string;
+  deadline?: string;
+};
+
+function parseSenderField(sender: string): { fromEmail: string; fromName?: string } {
+  const trimmed = sender.trim();
+  const bracketed = /^(.+?)\s*<([^>]+)>$/.exec(trimmed);
+  if (bracketed?.[1] && bracketed[2]) {
+    return { fromName: bracketed[1].trim(), fromEmail: bracketed[2].trim() };
   }
+  if (trimmed.includes("@")) {
+    return { fromEmail: trimmed };
+  }
+  return { fromEmail: "unknown@unknown", fromName: trimmed || undefined };
+}
+
+type SenderContext = {
+  emailById: Map<string, NormalizedEmail>;
+  emails: NormalizedEmail[];
+};
+
+function resolveSenderFromEmails(
+  row: PriorityEmailRow,
+  ctx: SenderContext,
+): { fromEmail: string; fromName?: string } {
+  const extId = row.external_message_id.trim();
+  if (extId) {
+    const byId = ctx.emailById.get(extId);
+    if (byId) {
+      return { fromEmail: byId.fromEmail, fromName: byId.fromName ?? undefined };
+    }
+  }
+
+  const subjectKey = row.subject.trim().toLowerCase();
+  if (subjectKey) {
+    const bySubject = ctx.emails.find((e) => e.subject.trim().toLowerCase() === subjectKey);
+    if (bySubject) {
+      return { fromEmail: bySubject.fromEmail, fromName: bySubject.fromName ?? undefined };
+    }
+  }
+
+  const parsed = parseSenderField(row.sender);
+  if (parsed.fromEmail !== "unknown@unknown") {
+    return parsed;
+  }
+
+  const nameKey = parsed.fromName?.toLowerCase();
+  if (nameKey) {
+    const byName = ctx.emails.find((e) => e.fromName?.toLowerCase() === nameKey);
+    if (byName) {
+      return { fromEmail: byName.fromEmail, fromName: byName.fromName ?? parsed.fromName };
+    }
+  }
+
+  return parsed;
+}
+
+function formatNextActions(actions: unknown): string {
+  if (!Array.isArray(actions)) return "";
+  return actions.map(String).filter(Boolean).join(" · ");
+}
+
+function isPartnershipItem(row: PriorityEmailRow): boolean {
+  const text = `${row.subject} ${row.summary}`;
+  return PARTNERSHIP_PATTERN.test(text);
+}
+
+function mapPriorityRowToUrgentItem(row: PriorityEmailRow, ctx: SenderContext) {
+  const { fromEmail, fromName } = resolveSenderFromEmails(row, ctx);
+  const extId = row.external_message_id.trim();
+  const suggestedAction = formatNextActions(row.next_action);
+  const deadline = row.deadline?.trim();
+  const reason = deadline
+    ? `${row.summary} (Deadline: ${deadline})`
+    : row.summary;
+
+  return {
+    externalMessageId: extId || undefined,
+    subject: row.subject.trim() || "(No subject)",
+    fromEmail,
+    fromName,
+    reason,
+    suggestedAction,
+    urgencyScore: 0.9,
+  };
+}
+
+function mapPriorityRowToOpportunity(row: PriorityEmailRow, ctx: SenderContext) {
+  const urgent = mapPriorityRowToUrgentItem(row, ctx);
+  return {
+    externalMessageId: urgent.externalMessageId,
+    subject: urgent.subject,
+    fromEmail: urgent.fromEmail,
+    fromName: urgent.fromName,
+    reason: row.summary,
+    suggestedAction: urgent.suggestedAction,
+  };
+}
+
+function mapUiSummaryToSummarizerResult(
+  payload: Record<string, unknown>,
+  emails: NormalizedEmail[],
+): Omit<SummarizerResult, "model" | "promptTokens" | "completionTokens"> {
+  const ui = (payload.ui_summary as Record<string, unknown> | undefined) ?? payload;
+  const breakdown = (ui.actionable_breakdown as Record<string, unknown> | undefined) ?? {};
+  const overview = (breakdown.overview as Record<string, number> | undefined) ?? {};
+
+  const immediateRaw = (breakdown.requires_immediate_attention as PriorityEmailRow[] | undefined) ?? [];
+  const actionRaw = (breakdown.action_required as PriorityEmailRow[] | undefined) ?? [];
+
+  const immediate = immediateRaw.slice(0, 8);
+  const actionRequired = actionRaw.slice(0, 12);
+
+  const senderCtx: SenderContext = {
+    emailById: new Map(emails.map((email) => [email.externalMessageId, email])),
+    emails,
+  };
+
+  const urgentItems = immediate.map((row) => mapPriorityRowToUrgentItem(row, senderCtx));
+  const opportunities = actionRequired
+    .filter(isPartnershipItem)
+    .slice(0, 5)
+    .map((row) => mapPriorityRowToOpportunity(row, senderCtx));
+
+  const perEmailInsights = [
+    ...immediate.map((row) => ({
+      externalMessageId: row.external_message_id.trim(),
+      category: InsightCategory.URGENT,
+      reason: row.summary || undefined,
+      suggestedAction: formatNextActions(row.next_action) || undefined,
+      urgencyScore: 0.9,
+    })),
+    ...actionRequired
+      .filter((row) => !isPartnershipItem(row))
+      .map((row) => ({
+        externalMessageId: row.external_message_id.trim(),
+        category: InsightCategory.ACTION_REQUIRED,
+        reason: row.summary || undefined,
+        suggestedAction: formatNextActions(row.next_action) || undefined,
+        urgencyScore: 0.55,
+      })),
+    ...actionRequired
+      .filter(isPartnershipItem)
+      .map((row) => ({
+        externalMessageId: row.external_message_id.trim(),
+        category: InsightCategory.OPPORTUNITY,
+        reason: row.summary || undefined,
+        suggestedAction: formatNextActions(row.next_action) || undefined,
+        urgencyScore: 0.65,
+      })),
+  ].filter((insight) => insight.externalMessageId);
+
+  const topPriorities = Array.isArray(breakdown.top_priorities)
+    ? (breakdown.top_priorities as unknown[]).map(String).filter(Boolean).slice(0, 5)
+    : [];
+
+  const immediateCount = Number(
+    overview.requires_immediate_attention_count ?? immediate.length,
+  );
+  const actionCount = Number(overview.action_required_count ?? actionRequired.length);
+  const informationalCount = Number(overview.informational_count ?? 0);
+
+  return {
+    executiveSummary: String(ui.executive_briefing ?? ""),
+    topSenders: groupBySender(emails).slice(0, 5),
+    urgentItems,
+    opportunities,
+    recommendedActions: topPriorities,
+    categoryCounts: {
+      urgent: immediateCount,
+      opportunity: opportunities.length,
+      action_required: actionCount,
+      promotional: informationalCount,
+      informational: informationalCount,
+      personal: 0,
+      other: 0,
+    },
+    perEmailInsights,
+  };
 }
 
 function groupBySender(emails: NormalizedEmail[]): Array<{ sender: string; emailCount: number }> {
@@ -470,10 +752,10 @@ function buildFallback(input: {
     .join(", ");
 
   const summary = emails.length === 0
-    ? `Your ${input.provider} inbox (${input.emailAddress}) had no messages on ${input.date}.`
-    : `You received ${emails.length} ${input.provider} emails on ${input.date}. ${urgent.length} appear urgent and ${opportunities.length} look like business opportunities. Top topics include ${topSubjects || "general updates"}.`;
+    ? `Your ${input.provider} inbox (${input.emailAddress}) had no messages on ${input.date}. There is nothing that needs your attention today.`
+    : `Today you received ${emails.length} emails in your ${input.provider} inbox on ${input.date}. ${urgent.length > 0 ? `First, ${urgent.length} message${urgent.length === 1 ? "" : "s"} need immediate attention, including topics such as ${topSubjects || "time-sensitive requests"}.` : "Nothing appears to need immediate attention."} ${opportunities.length > 0 ? `In addition, ${opportunities.length} email${opportunities.length === 1 ? "" : "s"} may represent partnership or business opportunities worth a timely reply.` : ""} Overall, focus on the urgent items first, then review the rest when you have time.`;
 
-  return {
+  return capSummarizerResult({
     executiveSummary: summary,
     topSenders,
     urgentItems: urgent.slice(0, 10).map((entry) => ({
@@ -519,21 +801,41 @@ function buildFallback(input: {
       personal: 0,
       other: 0,
     },
-    perEmailInsights: signals.map(({ email, signals: sig }) => ({
-      externalMessageId: email.externalMessageId,
-      category: sig.isUrgent
-        ? InsightCategory.URGENT
-        : sig.isOpportunity
-          ? InsightCategory.OPPORTUNITY
-          : sig.isPromotional
-            ? InsightCategory.PROMOTIONAL
-            : InsightCategory.INFORMATIONAL,
-      reason: sig.matchedKeywords.slice(0, 3).join(", ") || undefined,
-      urgencyScore: sig.urgencyScore,
-    })),
+    perEmailInsights: signals
+      .filter(
+        ({ signals: sig }) =>
+          sig.isUrgent || sig.isOpportunity || (sig.urgencyScore > 0 && !sig.isPromotional),
+      )
+      .map(({ email, signals: sig }) => ({
+        externalMessageId: email.externalMessageId,
+        category: sig.isUrgent
+          ? InsightCategory.URGENT
+          : sig.isOpportunity
+            ? InsightCategory.OPPORTUNITY
+            : InsightCategory.ACTION_REQUIRED,
+        reason: sig.matchedKeywords.slice(0, 3).join(", ") || undefined,
+        urgencyScore: sig.urgencyScore,
+      })),
     model: "fallback-rule",
     promptTokens: 0,
     completionTokens: 0,
+  });
+}
+
+function capSummarizerResult(result: SummarizerResult): SummarizerResult {
+  return {
+    ...result,
+    urgentItems: result.urgentItems.slice(0, 8),
+    opportunities: result.opportunities.slice(0, 5),
+    recommendedActions: result.recommendedActions.slice(0, 5),
+    perEmailInsights: result.perEmailInsights
+      .filter(
+        (insight) =>
+          insight.category === InsightCategory.URGENT ||
+          insight.category === InsightCategory.OPPORTUNITY ||
+          insight.category === InsightCategory.ACTION_REQUIRED,
+      )
+      .slice(0, 12),
   };
 }
 
@@ -565,7 +867,17 @@ export async function summarizeDay(input: {
     })
     .join("\n---\n");
 
-  const userPrompt = `The executive has limited time (about 15 minutes) to absorb this briefing before their day starts.\n\nProvider: ${input.provider}\nAccount: ${input.emailAddress}\nDate: ${input.date}\nTotal emails: ${input.emails.length}\n\nEmails:\n${block}`;
+  const userPrompt = `Analyze the inbox below and produce the executive briefing plus actionable breakdown.
+
+In executive_briefing, every important email MUST name the sender as Name (email@domain.com) using the "from:" line — not just a first name.
+
+Provider: ${input.provider}
+Account: ${input.emailAddress}
+Date: ${input.date}
+Total emails: ${input.emails.length}
+
+Emails:
+${block}`;
 
   if (!isOpenAiKeyConfigured()) {
     console.warn(
@@ -610,73 +922,14 @@ export async function summarizeDay(input: {
     }
 
     const payload = parseStructuredOutput(rawText);
-    const counts = (payload.category_counts as Record<string, number> | undefined) ?? {};
-    const insightsRaw = (payload.insight_per_email as Array<Record<string, unknown>>) ?? [];
+    const mapped = mapUiSummaryToSummarizerResult(payload, input.emails);
 
-    return {
-      executiveSummary: String(payload.executive_summary ?? ""),
-      topSenders: Array.isArray(payload.top_senders)
-        ? (payload.top_senders as Array<Record<string, unknown>>).map((entry) => ({
-            sender: String(entry.sender ?? "unknown"),
-            emailCount: Number(entry.email_count ?? 0),
-          }))
-        : groupBySender(input.emails).slice(0, 5),
-      urgentItems: Array.isArray(payload.urgent_emails)
-        ? (payload.urgent_emails as Array<Record<string, unknown>>).map((entry) => {
-            const extId = String(entry.external_message_id ?? "").trim();
-            const fromName = String(entry.from_name ?? "").trim();
-            return {
-              externalMessageId: extId || undefined,
-              subject: String(entry.subject ?? "(No subject)"),
-              fromEmail: String(entry.from_email ?? "unknown@unknown"),
-              fromName: fromName || undefined,
-              reason: String(entry.reason ?? ""),
-              suggestedAction: String(entry.suggested_action ?? ""),
-              urgencyScore: normalizeUrgencyScore(Number(entry.urgency_score ?? 0.6)),
-            };
-          })
-        : [],
-      opportunities: Array.isArray(payload.opportunities)
-        ? (payload.opportunities as Array<Record<string, unknown>>).map((entry) => {
-            const extId = String(entry.external_message_id ?? "").trim();
-            const fromName = String(entry.from_name ?? "").trim();
-            return {
-              externalMessageId: extId || undefined,
-              subject: String(entry.subject ?? "(No subject)"),
-              fromEmail: String(entry.from_email ?? "unknown@unknown"),
-              fromName: fromName || undefined,
-              reason: String(entry.reason ?? ""),
-              suggestedAction: String(entry.suggested_action ?? ""),
-            };
-          })
-        : [],
-      recommendedActions: Array.isArray(payload.recommended_actions)
-        ? (payload.recommended_actions as unknown[]).map(String)
-        : [],
-      categoryCounts: {
-        urgent: Number(counts.urgent ?? 0),
-        opportunity: Number(counts.opportunity ?? 0),
-        action_required: Number(counts.action_required ?? 0),
-        promotional: Number(counts.promotional ?? 0),
-        informational: Number(counts.informational ?? 0),
-        personal: Number(counts.personal ?? 0),
-        other: Number(counts.other ?? 0),
-      },
-      perEmailInsights: insightsRaw.map((entry) => {
-        const reason = String(entry.reason ?? "").trim();
-        const suggested = String(entry.suggested_action ?? "").trim();
-        return {
-          externalMessageId: String(entry.external_message_id ?? ""),
-          category: categoryToEnum(String(entry.category ?? "other")),
-          reason: reason || undefined,
-          suggestedAction: suggested || undefined,
-          urgencyScore: normalizeUrgencyScore(Number(entry.urgency_score ?? 0)),
-        };
-      }),
+    return capSummarizerResult({
+      ...mapped,
       model: env.OPENAI_MODEL_SUMMARY,
       promptTokens: response.usage?.input_tokens ?? 0,
       completionTokens: response.usage?.output_tokens ?? 0,
-    };
+    });
   } catch (error) {
     console.error("[summarizer] falling back due to AI error:", formatOpenAiError(error), error);
     return buildFallback(input);

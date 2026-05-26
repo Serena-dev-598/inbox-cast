@@ -14,7 +14,7 @@ import {
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { formatDate } from "@/lib/utils";
+import { formatDate, formatSenderLine } from "@/lib/utils";
 import type { SerializedSummary } from "@/types/summary";
 
 type Insight = SerializedSummary["insights"][number];
@@ -130,8 +130,7 @@ export function InsightsGroupedByCategory({ insights }: Props) {
                           <div className="min-w-0 space-y-0.5">
                             <p className="truncate text-sm font-medium">{item.subject}</p>
                             <p className="truncate text-xs text-muted-foreground">
-                              {item.fromName ? `${item.fromName} · ` : ""}
-                              {item.fromEmail}
+                              {formatSenderLine(item.fromName, item.fromEmail)}
                             </p>
                           </div>
                           <span className="shrink-0 text-xs text-muted-foreground">

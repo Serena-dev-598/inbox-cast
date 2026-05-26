@@ -14,7 +14,7 @@ export function RecommendedActions({ actions }: Props) {
     <Card className="border-border/60">
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
-          <CheckCircle2 className="h-4 w-4 text-emerald-500" /> Recommended actions
+          <CheckCircle2 className="h-4 w-4 text-emerald-500" /> Top priorities
         </CardTitle>
       </CardHeader>
       <CardContent>

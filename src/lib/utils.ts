@@ -52,3 +52,21 @@ export function calendarDateFromDb(value: Date | string): string {
   const date = typeof value === "string" ? new Date(value) : value;
   return date.toISOString().slice(0, 10);
 }
+
+const UNKNOWN_SENDER_EMAIL = "unknown@unknown";
+
+export function isKnownSenderEmail(email?: string | null): email is string {
+  const value = email?.trim();
+  return Boolean(value && value !== UNKNOWN_SENDER_EMAIL);
+}
+
+/** Display line for email cards: "Name · email" or name/email only when one is missing. */
+export function formatSenderLine(fromName?: string | null, fromEmail?: string | null): string {
+  const name = fromName?.trim();
+  const email = fromEmail?.trim();
+  const hasEmail = isKnownSenderEmail(email);
+  if (name && hasEmail) return `${name} · ${email}`;
+  if (hasEmail) return email;
+  if (name) return name;
+  return "Unknown sender";
+}

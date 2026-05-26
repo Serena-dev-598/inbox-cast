@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { formatSenderLine } from "@/lib/utils";
 import { formatUrgencyPercent } from "@/lib/urgency-score";
 import type { SerializedSummary } from "@/types/summary";
 
@@ -19,10 +20,10 @@ export function UrgentPanel({ items }: Props) {
     <Card className="border-border/60">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <AlertOctagon className="h-5 w-5 text-rose-500" /> Urgent emails
+          <AlertOctagon className="h-5 w-5 text-rose-500" /> Requires immediate attention
         </CardTitle>
         <CardDescription>
-          Time-sensitive items needing immediate attention.
+          Meetings, deadlines, clients waiting, and other time-sensitive items.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -44,8 +45,7 @@ export function UrgentPanel({ items }: Props) {
                   <div className="min-w-0 space-y-1">
                     <p className="truncate font-medium">{item.subject}</p>
                     <p className="truncate text-xs text-muted-foreground">
-                      {item.fromName ? `${item.fromName} · ` : ""}
-                      {item.fromEmail}
+                      {formatSenderLine(item.fromName, item.fromEmail)}
                     </p>
                   </div>
                   <Badge variant="destructive" className="shrink-0">
